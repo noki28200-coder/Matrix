@@ -34,9 +34,9 @@ int main(int argc, char **argv)
     QPushButton *example = new QPushButton("Заполнить пример");
     QTextEdit *result = new QTextEdit;
 
-    window.setWindowTitle("Matrix Game Solver");
+    window.setWindowTitle("Matrix");
     window.resize(1000, 700);
-    central->setStyleSheet("QPushButton { padding: 8px; background: #2563a8; color: white; border-radius: 5px; } QTableWidget, QTextEdit { background: white; } QLabel { color: #202a38; }");
+    central->setStyleSheet("QPushButton { padding: 8px; background: #000000; white: balck; border-radius: 5px; } QTableWidget, QTextEdit { background: black; } QLabel { color: #4c6d9b; }");
     rows->setRange(1, 50);
     columns->setRange(1, 50);
     rows->setValue(3);
@@ -58,8 +58,10 @@ int main(int argc, char **argv)
     solverLayout->addLayout(buttons);
     solverLayout->addWidget(result, 2);
     pages->addWidget(solverPage);
+
+
     const QStringList names = {"Решение", "История", "Настройки", "О программе"};
-    const QStringList placeholders = {"", "История будет доступна после подключения MySQL.", "Подключение MySQL появится на следующем этапе.", "Учебная программа для решения матричных игр двух игроков с нулевой суммой. Игрок A выбирает строку и увеличивает выигрыш; игрок B выбирает столбец и уменьшает его."};
+    const QStringList placeholders = {"", "История будет доступна после подключения MySQL (то есть когда нибудь потом).", "Подключение MySQL появится (честно) ;) ", "Учебная программа для решения матричных игр двух игроков с нулевой суммой. Игрок A выбирает строку и увеличивает выигрыш; игрок B выбирает столбец и уменьшает его."};
     for (int i = 0; i < names.size(); ++i) {
         QPushButton *button = new QPushButton(names[i]);
         menu->addWidget(button);
@@ -125,7 +127,7 @@ int main(int argc, char **argv)
                     return;
                 }
                 matrix[i][j] = number;
-                table->item(i, j)->setBackground(Qt::white);
+                table->item(i, j)->setBackground(Qt::black);
             }
         }
         Result answer = solvePure(matrix);
@@ -134,15 +136,15 @@ int main(int argc, char **argv)
         for (double value : answer.rowMin) output += QString::number(value, 'g', 6) + "  ";
         output += "\nМаксимумы столбцов: ";
         for (double value : answer.colMax) output += QString::number(value, 'g', 6) + "  ";
-        output += QString("\nα = max минимумов строк = %1\nβ = min максимумов столбцов = %2\n").arg(answer.alpha, 0, 'g', 6).arg(answer.beta, 0, 'g', 6);
+        output += QString("\nalfa = max минимумов строк = %1\nbeta = min максимумов столбцов = %2\n").arg(answer.alpha, 0, 'g', 6).arg(answer.beta, 0, 'g', 6);
         if (answer.saddles.empty()) output += "Седловых точек нет. Метод смешанных стратегий ещё не реализован.";
         else {
             output += answer.approximate ? "Седловые точки найдены приближённо:\n" : "Седловые точки:\n";
             for (auto [i, j] : answer.saddles) {
                 output += QString("A%1, B%2\n").arg(i + 1).arg(j + 1);
-                table->item(i, j)->setBackground(QColor("#b9dcff"));
+                table->item(i, j)->setBackground(QColor("#000000"));
             }
-            output += QString("Цена игры V ≈ %1. Можно выбрать первую из указанных пар стратегий.").arg(answer.alpha / 2 + answer.beta / 2, 0, 'g', 6);
+            output += QString("Цена игры V примерно равна %1. Можно выбрать первую из указанных пар стратегий.").arg(answer.alpha / 2 + answer.beta / 2, 0, 'g', 6);
         }
         result->setPlainText(output);
     });
