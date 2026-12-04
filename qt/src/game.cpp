@@ -1,5 +1,6 @@
 #include "game.h"
 #include <QRegularExpression>
+#include <QStringList>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -48,30 +49,26 @@ Result solvePure(const std::vector<std::vector<double>> &matrix)
     std::vector<double> columnMaxima(columnCount, -std::numeric_limits<double>::infinity());
     for (size_t row = 0; row < rowCount; ++row) {
         for (size_t column = 0; column < columnCount; ++column) {
-            double value = matrix[row][column] / scale;
+            double value = matrix[row][column];
             rowMinima[row] = std::min(rowMinima[row], value);
             columnMaxima[column] = std::max(columnMaxima[column], value);
         }
     }
-    double alpha = *std::max_element(rowMinima.begin(), rowMinima.end());
-    double beta = *std::min_element(columnMaxima.begin(), columnMaxima.end());
-    for (double value : rowMinima) result.rowMin.push_back(value * scale);
-    for (double value : columnMaxima) result.colMax.push_back(value * scale);
-    result.alpha = alpha * scale;
-    result.beta = beta * scale;
+    result.alpha = *std::max_element(rowMinima.begin(), rowMinima.end());
+    result.beta = *std::min_element(columnMaxima.begin(), columnMaxima.end());
+    result.rowMin = rowMinima;
+    result.colMax = columnMaxima;
 
-    if (beta - alpha <= tolerance) {
+    if (result.beta / scale - result.alpha / scale <= tolerance) {
+        result.approximate = result.alpha != result.beta;
         for (size_t row = 0; row < rowCount; ++row) {
             for (size_t column = 0; column < columnCount; ++column) {
-                double value = matrix[row][column] / scale;
-                if (std::abs(value - rowMinima[row]) <= tolerance &&
-                    std::abs(value - columnMaxima[column]) <= tolerance &&
-                    std::abs(value - alpha) <= tolerance && std::abs(value - beta) <= tolerance) {
+                bool exact = rowMinima[row] == result.alpha && columnMaxima[column] == result.alpha;
+                double gap = columnMaxima[column] / scale - rowMinima[row] / scale;
+                if (exact || (result.approximate && gap <= tolerance))
                     result.saddles.emplace_back(int(row), int(column));
-                }
             }
         }
-        result.approximate = alpha != beta;
     }
     result.valid = true;
     return result;
@@ -103,6 +100,10 @@ static MixedResult solveMixedOriginal(const std::vector<std::vector<double>> &ma
         if (std::abs(denominator) > 1e-10) {
             p[0] = (d - c) / denominator; p[1] = 1 - p[0];
             q[0] = (d - b) / denominator; q[1] = 1 - q[0];
+            result.calculation = QString("Делим выигрыши на %1. Для полученной матрицы D = (%2) − (%3) − (%4) + (%5) = %6.\n"
+                                         "Вероятность первой оставшейся строки равна (%5 − (%4)) / %6 = %7, "
+                                         "первого оставшегося столбца — (%5 − (%3)) / %6 = %8.")
+                .arg(scale).arg(a).arg(b).arg(c).arg(d).arg(denominator).arg(p[0]).arg(q[0]);
             result.method = QStringLiteral("Аналитический метод 2 × 2");
         }
     }
@@ -125,7 +126,28 @@ static MixedResult solveMixedOriginal(const std::vector<std::vector<double>> &ma
             double ratio = 0;
             for (int j = 0; j < variables; ++j)
                 if (table[rows][j] < -1e-12) { entering = j; break; }
-            if (entering == -1) { finished = true; break; }
+            // Ограничиваем объём пояснений отдельно от числа итераций расчёта.
+            constexpr int maxTraceLength = 100000;
+            if (result.tables.size() < maxTraceLength) {
+                result.tables += QString("Таблица %1\nБазис").arg(iteration);
+                for (int j = 0; j < variables; ++j) result.tables += QString("\tx%1").arg(j + 1);
+                result.tables += "\tПравая часть\n";
+                for (int row = 0; row <= rows; ++row) {
+                    result.tables += row == rows ? QString("Цель") : QString("x%1").arg(basis[row] + 1);
+                    for (double coefficient : table[row])
+                        result.tables += "\t" + QString::number(coefficient, 'g', 6);
+                    result.tables += "\n";
+                }
+                result.tables += "\n";
+                if (result.tables.size() >= maxTraceLength && entering >= 0)
+                    result.tables += "Последующие таблицы пропущены из-за объёма.\n";
+            }
+            if (entering == -1) {
+                result.calculation = QString("Делим матрицу на %1 и прибавляем %2. Симплекс-метод выполнил %3 поворотов. "
+                                             "Делим веса каждой стратегии на сумму весов своего игрока.").arg(scale).arg(shift).arg(iteration);
+                finished = true;
+                break;
+            }
             for (int i = 0; i < rows; ++i) {
                 if (table[i][entering] <= 1e-12) continue;
                 double candidate = table[i][variables] / table[i][entering];
@@ -181,7 +203,7 @@ static MixedResult solveMixedOriginal(const std::vector<std::vector<double>> &ma
         result.error = QStringLiteral("Не удалось проверить точность решения"); return result;
     }
     result.value = (lower / 2 + upper / 2) * scale;
-    result.gap = (upper - lower) * scale;
+    result.gap = std::max(0.0, upper - lower) * scale;
     if (!std::isfinite(result.value) || !std::isfinite(result.gap)) {
         result.error = QStringLiteral("Результат выходит за допустимый диапазон чисел"); return result;
     }
@@ -282,9 +304,11 @@ MixedResult solveMixed(const std::vector<std::vector<double>> &matrix)
     if (!std::isfinite(lower) || !std::isfinite(upper) || std::abs(upper - lower) > 1e-8)
         return solveMixedOriginal(matrix);
     result.value = (lower / 2 + upper / 2) * scale;
-    result.gap = (upper - lower) * scale;
+    result.gap = std::max(0.0, upper - lower) * scale;
     if (!std::isfinite(result.value) || !std::isfinite(result.gap)) return solveMixedOriginal(matrix);
     result.valid = true;
+    result.tables = reducedResult.tables;
+    result.calculation = reducedResult.calculation;
     result.method = reducedResult.method;
     result.dominance = removed;
     return result;
@@ -371,7 +395,7 @@ GraphResult solveGraph(const std::vector<std::vector<double>> &matrix)
     for (double probability : graph.points) {
         double envelope = graph.rowsAreMixed ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
         for (const GraphLine &line : graph.lines) {
-            double value = line.start + probability * (line.end - line.start);
+            double value = std::lerp(line.start, line.end, probability);
             envelope = graph.rowsAreMixed ? std::min(envelope, value) : std::max(envelope, value);
         }
         if ((graph.rowsAreMixed && envelope > best) || (!graph.rowsAreMixed && envelope < best)) {

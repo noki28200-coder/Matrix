@@ -39,7 +39,10 @@ void GraphWidget::paintEvent(QPaintEvent *)
         highest = std::max({highest, line.start, line.end});
     }
     double margin = std::max((highest - lowest) * 0.1, 0.05);
-    lowest -= margin; highest += margin;
+    // Край шкалы тоже должен помещаться в double после возврата масштаба.
+    double limit = graph.scale > 1 ? std::numeric_limits<double>::max() / graph.scale : 2;
+    lowest = std::max(-limit, lowest - margin);
+    highest = std::min(limit, highest + margin);
     auto position = [&](double x, double y) {
         return QPointF(plot.left() + x * plot.width(), plot.bottom() - (y - lowest) / (highest - lowest) * plot.height());
     };
@@ -69,7 +72,7 @@ void GraphWidget::paintEvent(QPaintEvent *)
     auto envelope = [&](double x) {
         double value = graph.rowsAreMixed ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
         for (const GraphLine &line : graph.lines) {
-            double y = line.start + x * (line.end - line.start);
+            double y = std::lerp(line.start, line.end, x);
             value = graph.rowsAreMixed ? std::min(value, y) : std::max(value, y);
         }
         return value;

@@ -2,6 +2,7 @@
 #include <QtTest>
 #include <limits>
 #include <cmath>
+#include <random>
 class GameTest : public QObject {
     Q_OBJECT
 private slots:
@@ -81,6 +82,59 @@ private slots:
      QVERIFY2(pureGraph.valid, qPrintable(pureGraph.error));
      QVERIFY(std::abs(pureGraph.value - 2) < 1e-8);
      QVERIFY(!solveGraph({{1, -1, 0}, {-1, 0, 1}, {0, 1, -1}}).valid);
+ }
+ void extremePayoffs() {
+     double largest = std::numeric_limits<double>::max();
+     double smallest = std::numeric_limits<double>::denorm_min();
+     auto pure = solvePure({{largest, smallest}});
+     QVERIFY(pure.valid);
+     QCOMPARE(pure.alpha, smallest);
+     QCOMPARE(pure.beta, smallest);
+     QCOMPARE(pure.saddles.size(), size_t(1));
+
+     for (double scale : {1e-250, 1.0, 1e250}) {
+         auto balanced = solveMixed({{scale, -scale, 0}, {-scale, 0, scale}, {0, scale, -scale}});
+         QVERIFY2(balanced.valid, qPrintable(balanced.error));
+         QVERIFY(std::abs(balanced.value / scale) < 1e-8);
+         QVERIFY(std::abs(balanced.p[0] - balanced.p[1]) < 1e-8);
+         QVERIFY(std::abs(balanced.q[0] - balanced.q[1]) < 1e-8);
+     }
+
+     auto near = solvePure({{1.0, 1.0 + 1e-12}, {1.0 + 1e-12, 1.0}});
+     QVERIFY(near.approximate);
+     QCOMPARE(near.saddles.size(), size_t(4));
+ }
+ void randomGames() {
+     std::mt19937 generator(12345);
+     std::uniform_int_distribution<int> value(-9, 9);
+     for (int sample = 0; sample < 100; ++sample) {
+         std::vector<std::vector<double>> matrix(3, std::vector<double>(4));
+         for (auto &row : matrix)
+             for (double &number : row) number = value(generator);
+         Result pure = solvePure(matrix);
+         QVERIFY(pure.valid);
+         if (!pure.saddles.empty()) continue;
+         MixedResult answer = solveMixed(matrix);
+         QVERIFY2(answer.valid, qPrintable(answer.error));
+         QVERIFY(answer.value >= pure.alpha - 1e-7);
+         QVERIFY(answer.value <= pure.beta + 1e-7);
+         QVERIFY(std::abs(answer.gap) < 1e-7);
+         double sumP = 0, sumQ = 0;
+         for (double p : answer.p) { QVERIFY(p >= 0); sumP += p; }
+         for (double q : answer.q) { QVERIFY(q >= 0); sumQ += q; }
+         QVERIFY(std::abs(sumP - 1) < 1e-8);
+         QVERIFY(std::abs(sumQ - 1) < 1e-8);
+         for (int col = 0; col < 4; ++col) {
+             double guaranteed = 0;
+             for (int row = 0; row < 3; ++row) guaranteed += answer.p[row] * matrix[row][col];
+             QVERIFY(guaranteed >= answer.value - 1e-7);
+         }
+         for (int row = 0; row < 3; ++row) {
+             double maximum = 0;
+             for (int col = 0; col < 4; ++col) maximum += matrix[row][col] * answer.q[col];
+             QVERIFY(maximum <= answer.value + 1e-7);
+         }
+     }
  }
  void zeros() { QCOMPARE(solvePure({{0,0},{0,0}}).saddles.size(),size_t(4)); }
  void input() { double x; QVERIFY(parseNumber("-1,2e2",x)); QCOMPARE(x,-120.0); QVERIFY(!parseNumber("1,000.2",x)); QVERIFY(!parseNumber("NaN",x)); QVERIFY(!solvePure({{1},{1,2}}).valid); QVERIFY(!solvePure({{std::numeric_limits<double>::infinity()}}).valid); }

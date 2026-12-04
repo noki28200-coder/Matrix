@@ -23,6 +23,8 @@ struct MixedResult {
     bool valid = false;
     QString error;
     QString method;
+    QString calculation;
+    QString tables;
     std::vector<double> p, q;
     double value = 0;
     double gap = 0;
